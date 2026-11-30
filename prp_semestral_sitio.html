@@ -146,6 +146,22 @@ nav.tabs button.on{color:var(--verde-osc);background:var(--salvia-cl)}
 @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 
 .welcome{text-align:center;padding:26px 18px}
+.sync{font-size:12px;font-weight:700;color:var(--muted);margin-top:4px;min-height:16px}
+.sync.ok{color:var(--verde)}
+.sync.warn{color:var(--vino)}
+.loading{text-align:center;padding:60px 18px;color:var(--muted);font-weight:700}
+.spin{width:34px;height:34px;border-radius:50%;border:4px solid var(--beige);border-top-color:var(--verde);margin:0 auto 14px;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.found{display:flex;flex-direction:column;gap:10px;max-width:460px;margin:0 auto}
+.found .who{background:var(--beige);border-radius:14px;padding:14px 16px;text-align:left}
+.found .who b{display:block;font-size:16px;color:var(--verde-osc)}
+.found .who span{font-size:13.5px;color:var(--muted)}
+.check{display:flex;flex-direction:column;gap:8px}
+.check button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:14px;padding:12px 14px;font:700 14.5px Manrope,sans-serif;color:var(--ink);cursor:pointer}
+.check .tick{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--beige-2);display:grid;place-items:center;font-size:14px;color:#fff}
+.check .done .tick{background:var(--verde);border-color:var(--verde)}
+.check .sub{display:block;font-weight:600;font-size:12.5px;color:var(--muted)}
+.check .go{margin-left:auto;color:var(--muted);font-size:18px}
 .welcome h2{justify-content:center}
 .welcome p{color:var(--muted);margin:0 0 16px}
 
@@ -172,9 +188,21 @@ footer small{color:var(--muted);font-weight:700;font-size:11.5px;letter-spacing:
       <div class="eyebrow">MATVA ASESORES</div>
       <h1>PRP Semestral</h1>
       <div class="hello" id="hello"></div>
+      <div class="sync" id="sync"></div>
     </div>
     <span class="chip" id="weekChip"></span>
   </header>
+
+  <!-- ===== Cargando ===== -->
+  <section class="card loading" id="loading" hidden><div class="spin"></div>Cargando tu PRP…</section>
+
+  <!-- ===== Encontramos tus pólizas ===== -->
+  <section class="card welcome" id="foundCard" hidden>
+    <h2>¡Ya tienes avance registrado!</h2>
+    <p>Encontramos las pólizas que registraste en tus reportes anteriores. Confirma que eres tú y tu panel se llena solo.</p>
+    <div class="found" id="foundList"></div>
+    <button class="btn btn-ghost" id="notMe" style="max-width:460px;width:100%;margin-top:10px">No soy yo, empezar desde cero</button>
+  </section>
 
   <!-- ===== Bienvenida (sin nombre) ===== -->
   <section class="card welcome" id="welcome" hidden>
@@ -187,6 +215,10 @@ footer small{color:var(--muted);font-weight:700;font-size:11.5px;letter-spacing:
   <main id="app" hidden>
     <!-- ===== Mi panel ===== -->
     <section class="view" data-view="panel">
+      <div class="card">
+        <h2>Tu semana <small id="checkWeek"></small></h2>
+        <div class="check" id="checklist"></div>
+      </div>
       <div class="card hero">
         <div class="ring">
           <svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="52" fill="none" stroke-width="12"/><circle class="prog" id="ringProg" cx="60" cy="60" r="52" fill="none" stroke-width="12" stroke-dasharray="326.73" stroke-dashoffset="326.73"/></svg>
@@ -312,6 +344,10 @@ footer small{color:var(--muted);font-weight:700;font-size:11.5px;letter-spacing:
   // Envío automático: pega aquí la liga de tu Apps Script (termina en /exec)
   const ENVIO_URL = 'https://script.google.com/macros/s/AKfycbzcoMJ0goK50Kct2tosKdXpORPj4IGsr7HJR81hlr3OeKkCPkjNLJ-t8QeqytyWyGI9KA/exec';
   const ENVIO_CLAVE = 'MATVA-PRP-2026';
+  // Usuario del portal (lo pone WordPress en la liga del panel)
+  const QS = new URLSearchParams(location.search);
+  const USUARIO = (QS.get('u') || '').toLowerCase(), TOKEN = QS.get('t') || '', NOMBRE_PORTAL = (QS.get('n') || '').trim();
+  const NUBE = !!(ENVIO_URL && USUARIO && TOKEN);
   const FORMATO = 'MATVA-PRODUCCION-1';
   const MES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
   const MESL = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
@@ -343,10 +379,40 @@ footer small{color:var(--muted);font-weight:700;font-size:11.5px;letter-spacing:
   const mesesCompletos = HOY > PERIODO_FIN ? MESES.length : idxMes;           // meses ya cerrados
   const mesesTranscurridos = Math.min(MESES.length, idxMes + 1);              // incluye el mes en curso
 
-  let state = { asesor:'', semana:{ inicio:SEM_INI, ci:'', cc:'', sol:'', logro:'' }, polizas:[] };
-  function load(){ try { const s=JSON.parse(localStorage.getItem(KEY)||'null'); if (s) state = Object.assign(state, s); } catch(e){}
-    if (!state.semana || state.semana.inicio !== SEM_INI) state.semana = { inicio:SEM_INI, ci:'', cc:'', sol:'', logro:'' }; }
-  function persist(){ try { localStorage.setItem(KEY, JSON.stringify(state)); } catch(e){} }
+  const nuevoEstado = () => ({ asesor:'', semana:{ inicio:SEM_INI, ci:'', cc:'', sol:'', logro:'' }, polizas:[], historial:{}, envios:{}, actualizado:'' });
+  let state = nuevoEstado();
+  const LKEY = NUBE ? KEY + ':' + USUARIO : KEY;   // cada usuario del portal tiene su propia copia en el celular
+  function leerLocal(k){ try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch(e){ return null; } }
+  // Al empezar una semana nueva, la anterior se guarda en el historial y "Mi semana" queda lista para llenarse
+  function normalizar(s){
+    s = Object.assign(nuevoEstado(), s || {});
+    s.historial = s.historial || {}; s.envios = s.envios || {}; s.polizas = (s.polizas || []).map(p => p.id ? p : Object.assign({ id:uid() }, p));
+    if (!s.semana || s.semana.inicio !== SEM_INI) {
+      if (s.semana && s.semana.inicio && (s.semana.ci !== '' || s.semana.cc !== '' || s.semana.sol !== '' || s.semana.logro)) s.historial[s.semana.inicio] = s.semana;
+      s.semana = { inicio:SEM_INI, ci:'', cc:'', sol:'', logro:'' };
+    }
+    return s;
+  }
+  function load(){ const s = leerLocal(LKEY) || (NUBE ? null : leerLocal(KEY)); state = normalizar(s); }
+  function persist(){ state.actualizado = new Date().toISOString(); try { localStorage.setItem(LKEY, JSON.stringify(state)); } catch(e){} programarSync(); }
+
+  /* ===== Nube: guarda el avance en Google, ligado al usuario del portal ===== */
+  async function api(body){
+    const res = await fetch(ENVIO_URL, { method:'POST', body: JSON.stringify(Object.assign({ usuario:USUARIO, token:TOKEN }, body)) });
+    const out = await res.json(); if (!out.ok) throw new Error(out.error || 'error'); return out;
+  }
+  let syncT = null, syncing = false, pendiente = false;
+  function setSync(txt, cls){ const el = $('sync'); if (!el) return; el.textContent = txt; el.className = 'sync' + (cls ? ' ' + cls : ''); }
+  function programarSync(){ if (!NUBE || !nubeLista) return; clearTimeout(syncT); setSync('Guardando…'); syncT = setTimeout(syncAhora, 1200); }
+  async function syncAhora(){
+    if (syncing){ pendiente = true; return; }
+    syncing = true;
+    try { await api({ accion:'guardar', estado: state }); setSync('☁ Guardado en tu cuenta', 'ok'); }
+    catch(e){ console.error(e); setSync('Sin conexión: se guardará al volver el internet', 'warn'); setTimeout(programarSync, 15000); }
+    syncing = false; if (pendiente){ pendiente = false; syncAhora(); }
+  }
+  let nubeLista = false;
+  window.addEventListener('online', () => programarSync());
   const pols = () => state.polizas.filter(p => p.fecha >= PERIODO_INICIO && p.fecha <= PERIODO_FIN);
 
   /* ===== Navegación ===== */
@@ -369,7 +435,20 @@ footer small{color:var(--muted);font-weight:700;font-size:11.5px;letter-spacing:
   /* ===== Panel ===== */
   const charts = {};
   Chart.defaults.font.family = 'Manrope, system-ui, sans-serif'; Chart.defaults.color = '#7A746B';
+  function renderChecklist(){
+    const s = state.semana, act = s.ci !== '' || s.cc !== '' || s.sol !== '';
+    const polSem = pols().filter(p => p.fecha >= SEM_INI).length;
+    const env = (state.envios || {})[SEM_INI];
+    $('checkWeek').textContent = fmtShort(SEM_INI) + ' – ' + fmtShort(SEM_FIN);
+    const items = [
+      [act, 'Registra tu actividad', act ? (+s.ci||0) + ' citas iniciales · ' + (+s.cc||0) + ' de cierre · ' + (+s.sol||0) + ' solicitudes' : 'Citas iniciales, de cierre y solicitudes', 'semana'],
+      [polSem > 0, 'Suma tus pólizas nuevas', polSem ? polSem + (polSem===1?' póliza nueva desde el ':' pólizas nuevas desde el ') + fmtShort(SEM_INI) : 'Solo las que se pagaron desde tu último reporte', 'polizas'],
+      [!!env, 'Envía tu reporte', env ? 'Enviado ✓' : 'Tu gerente lo recibe al instante', 'enviar']];
+    $('checklist').innerHTML = items.map(([ok,t,sub,go]) => `<button class="${ok?'done':''}" data-go="${go}"><span class="tick">${ok?'✓':''}</span><span>${t}<span class="sub">${esc(sub)}</span></span><span class="go">›</span></button>`).join('');
+  }
+  $('checklist').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) show(b.dataset.go); });
   function renderPanel(){
+    renderChecklist();
     const P = pols(), n = P.length;
     const nom = (state.asesor||'').trim().split(/\s+/)[0] || '';
     $('hello').innerHTML = nom ? 'Hola, <b>' + esc(nom) + '</b>' : '';
@@ -490,12 +569,41 @@ footer small{color:var(--muted);font-weight:700;font-size:11.5px;letter-spacing:
   });
 
   /* ===== Nombre ===== */
+  function pantalla(cual){
+    ['loading','foundCard','welcome'].forEach(id => $(id).hidden = id !== cual);
+    const app = cual === 'app'; $('app').hidden = !app; $('tabs').hidden = !app; if (!app) $('fab').hidden = true;
+  }
   function enter(){
     const has = !!(state.asesor||'').trim();
-    $('welcome').hidden = has; $('app').hidden = !has; $('tabs').hidden = !has;
-    if (has) { $('asesor').value = state.asesor; show(tab); } else { $('fab').hidden = true; }
+    if (!has){ $('nameInput').value = $('nameInput').value || NOMBRE_PORTAL; pantalla('welcome'); return; }
+    pantalla('app'); $('asesor').value = state.asesor; show(tab);
   }
-  $('nameSave').addEventListener('click', () => { const v = $('nameInput').value.trim(); if (v.split(/\s+/).length < 2){ toast('Escribe tu nombre y al menos un apellido.'); return; } state.asesor = v; persist(); enter(); });
+  let sugeridas = [];
+  function mostrarSugerencias(lista){
+    sugeridas = lista;
+    $('foundList').innerHTML = lista.map((s,i) => { const [y,m,d] = s.fecha.split('-');
+      return `<div class="who"><b>${esc(s.nombre)}</b><span>${s.polizas.length} ${s.polizas.length===1?'póliza registrada':'pólizas registradas'} · último reporte ${Number(d)} ${MES[m-1]}</span></div>
+      <button class="btn btn-vino" data-sug="${i}">Sí, soy yo · cargar mis pólizas</button>`; }).join('');
+    pantalla('foundCard');
+  }
+  $('foundList').addEventListener('click', e => {
+    const b = e.target.closest('[data-sug]'); if (!b) return;
+    const s = sugeridas[Number(b.dataset.sug)];
+    state.asesor = state.asesor || s.nombre;
+    const seen = new Set(state.polizas.map(p => [instOf(p), p.cliente||'', p.fecha].join('|')));
+    s.polizas.forEach(p => { const k = [instOf(p), p.cliente||'', p.fecha].join('|'); if (!seen.has(k)) { state.polizas.push(Object.assign({ id:uid() }, p)); seen.add(k); } });
+    persist(); paint(); enter();
+    toast('¡Listo! Cargamos tus ' + s.polizas.length + ' pólizas 🎉', true);
+  });
+  $('notMe').addEventListener('click', () => { if (!state.asesor) { pantalla('welcome'); } else { enter(); } });
+  $('nameSave').addEventListener('click', async () => {
+    const v = $('nameInput').value.trim(); if (v.split(/\s+/).length < 2){ toast('Escribe tu nombre y al menos un apellido.'); return; }
+    state.asesor = v; persist();
+    if (NUBE && !state.polizas.length) {
+      try { const r = await api({ accion:'buscar', nombre:v }); if (r.sugerencias && r.sugerencias.length) { mostrarSugerencias(r.sugerencias); return; } } catch(e){ console.error(e); }
+    }
+    enter();
+  });
   $('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('nameSave').click(); });
   $('asesor').addEventListener('input', () => { state.asesor = $('asesor').value; persist(); });
 
@@ -638,7 +746,7 @@ footer small{color:var(--muted);font-weight:700;font-size:11.5px;letter-spacing:
     const b = e.currentTarget;
     if (!b.classList.contains('armed')){ b.classList.add('armed'); b.textContent='Toca otra vez para borrar todo'; setTimeout(()=>{ b.classList.remove('armed'); b.textContent='Empezar de cero'; },3500); return; }
     b.classList.remove('armed'); b.textContent='Empezar de cero';
-    state = { asesor:state.asesor, semana:{ inicio:SEM_INI, ci:'', cc:'', sol:'', logro:'' }, polizas:[] }; persist(); paint(); toast('Panel reiniciado');
+    state = Object.assign(nuevoEstado(), { asesor:state.asesor }); persist(); paint(); toast('Panel reiniciado');
   });
 
   function paint(){
@@ -647,7 +755,35 @@ footer small{color:var(--muted);font-weight:700;font-size:11.5px;letter-spacing:
     $('logro').value = state.semana.logro || '';
     renderPol(); if (tab === 'panel') renderPanel();
   }
-  load(); paint(); enter();
+  async function iniciar(){
+    load(); paint();
+    if (!NUBE){ enter(); return; }
+    pantalla('loading');
+    try {
+      const r = await api({ accion:'cargar', nombre: NOMBRE_PORTAL || state.asesor });
+      if (r.estado) {
+        const nube = normalizar(r.estado);
+        // Si en este celular hay cambios más nuevos que en la nube, se quedan y se suben
+        state = (state.actualizado && state.actualizado > (nube.actualizado || '')) ? state : nube;
+        try { localStorage.setItem(LKEY, JSON.stringify(state)); } catch(e){}
+        nubeLista = true; paint(); enter(); setSync('☁ Guardado en tu cuenta', 'ok');
+        if (state === nube) return; programarSync(); return;
+      }
+      // Primera vez en la nube: se suben los datos que ya estaban en este celular
+      const viejo = leerLocal(KEY);
+      if (!state.polizas.length && viejo && (viejo.polizas || []).length) { state = normalizar(viejo); }
+      nubeLista = true;
+      if (state.polizas.length) { persist(); paint(); enter(); return; }
+      if (r.sugerencias && r.sugerencias.length) { paint(); mostrarSugerencias(r.sugerencias); return; }
+      enter();
+    } catch(e){
+      console.error(e);
+      if (/Sesi/.test(e.message)) { enter(); setSync('Entra desde tu perfil del portal para guardar tu avance', 'warn'); return; }
+      nubeLista = true; enter();
+      setSync('Sin conexión: tus cambios se guardarán al volver el internet', 'warn');
+    }
+  }
+  iniciar();
 })();
 </script>
 </body>
