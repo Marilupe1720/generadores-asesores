@@ -346,7 +346,8 @@ footer small{color:var(--muted);font-weight:700;font-size:11.5px;letter-spacing:
   const ENVIO_CLAVE = 'MATVA-PRP-2026';
   // Usuario del portal (lo pone WordPress en la liga del panel)
   const QS = new URLSearchParams(location.search);
-  const USUARIO = (QS.get('u') || '').toLowerCase(), TOKEN = QS.get('t') || '', NOMBRE_PORTAL = (QS.get('n') || '').trim();
+  const USUARIO = (QS.get('u') || '').toLowerCase(), TOKEN = QS.get('t') || '';
+  const NOMBRE_PORTAL = /\s/.test((QS.get('n') || '').trim()) ? QS.get('n').trim() : '';   // solo si es un nombre real (con apellido)
   const NUBE = !!(ENVIO_URL && USUARIO && TOKEN);
   const FORMATO = 'MATVA-PRODUCCION-1';
   const MES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
