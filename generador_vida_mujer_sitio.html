@@ -445,7 +445,7 @@ footer::after{
     <h2 style="margin-top:26px">3. Tus datos como asesor</h2>
     <p class="hint">Aparecen en la última página de la propuesta. Se guardan en este navegador para la próxima vez.</p>
     <div class="fields">
-      <div class="field"><label for="asesorNombre">Tu nombre</label><input type="text" id="asesorNombre" placeholder="Ej. María Martínez Fuentes"></div>
+      <div class="field"><label for="asesorNombre">Tu nombre</label><input type="text" id="asesorNombre" placeholder="Nombre y apellidos del asesor"></div>
       <div class="field"><label for="asesorTel">Teléfono</label><input type="text" id="asesorTel" placeholder="Ej. 9211234567"></div>
       <div class="field"><label for="asesorMail">Correo</label><input type="text" id="asesorMail" placeholder="Ej. tucorreo@dominio.com"></div>
     </div>
@@ -977,6 +977,13 @@ function computePlanRow(p, udi, inflacion){
 // ==================================================================
 // Excel de cálculo (misma estructura que el Excel manual de Marie)
 // ==================================================================
+// Si dos cotizaciones generan el mismo nombre de hoja, se agrega (2), (3)...
+function uniqueSheetName(wb, base){
+  let n = base, i = 2;
+  while (wb.SheetNames.includes(n)) n = `${base} (${i++})`;
+  return n;
+}
+
 function sheetNameFor(plan){
   return `SA ${Math.round(plan.suma_asegurada).toLocaleString('en-US')}`;
 }
@@ -989,7 +996,7 @@ function xlHelpers(ws){
 }
 
 function buildPlanSheet(wb, plan, udi, inflacion){
-  const name = sheetNameFor(plan);
+  const name = uniqueSheetName(wb, sheetNameFor(plan));
   const calc = computePlanRow(plan, udi, inflacion);
   const n = plan.plazo_cobertura_anos;
   const ws = {};
@@ -1134,6 +1141,10 @@ const B_ = (t) => ({text: t, bold: true});
 // Dibuja filas con ícono, banda alternada y valores; solo las coberturas que trae la cotización.
 function drawRows(s, rows, G){
   const n = rows.length;
+  // Orden de capas: 1) franjas de color, 2) línea que une los iconos, 3) iconos y textos
+  rows.forEach((r, i) => {
+    if (G.bands[i]) s.addShape("rect", {x: G.bandX * PT, y: G.bands[i][0] * PT, w: G.bandW * PT, h: G.bands[i][1] * PT, fill: {color: G.bandColor}, line: {type: "none"}});
+  });
   if (G.connector && n > 1){
     const y0 = G.iconsY[0] + G.iconS / 2, y1 = G.iconsY[n - 1] + G.iconS / 2;
     s.addShape("rect", {x: G.connector.x * PT, y: y0 * PT, w: G.connector.w * PT, h: (y1 - y0) * PT, fill: {color: G.connector.color}, line: {type: "none"}});
@@ -1141,7 +1152,6 @@ function drawRows(s, rows, G){
   rows.forEach((r, i) => {
     r.runs = r.runs.map(l => l.map(x => typeof x === 'string' ? {text: x} : x));
     const nl = r.runs.length;
-    if (G.bands[i]) s.addShape("rect", {x: G.bandX * PT, y: G.bands[i][0] * PT, w: G.bandW * PT, h: G.bands[i][1] * PT, fill: {color: G.bandColor}, line: {type: "none"}});
     s.addImage({data: G.icons[r.icon], x: G.iconX[i] * PT, y: G.iconsY[i] * PT, w: G.iconS * PT, h: G.iconS * PT});
     const bandMid = G.bands[i] ? G.bands[i][0] + G.bands[i][1] / 2 : null;
     const ty = bandMid !== null ? bandMid - nl * G.pitch / 2 : G.texts[i];

@@ -449,7 +449,7 @@ footer::after{
     <h2 style="margin-top:26px">3. Tus datos como asesor</h2>
     <p class="hint">Aparecen en la última página de la propuesta. Se guardan en este navegador para la próxima vez.</p>
     <div class="fields">
-      <div class="field"><label for="asesorNombre">Tu nombre</label><input type="text" id="asesorNombre" placeholder="Ej. María Martínez Fuentes"></div>
+      <div class="field"><label for="asesorNombre">Tu nombre</label><input type="text" id="asesorNombre" placeholder="Nombre y apellidos del asesor"></div>
       <div class="field"><label for="asesorTel">Teléfono</label><input type="text" id="asesorTel" placeholder="Ej. 9211234567"></div>
       <div class="field"><label for="asesorMail">Correo</label><input type="text" id="asesorMail" placeholder="Ej. tucorreo@dominio.com"></div>
     </div>
@@ -941,12 +941,19 @@ function parseText(text, filename){
 
 
 // --- Traduce build_ppr_excel.py a JS (SheetJS) ---
+// Si dos cotizaciones generan el mismo nombre de hoja, se agrega (2), (3)...
+function uniqueSheetName(wb, base){
+  let n = base, i = 2;
+  while (wb.SheetNames.includes(n)) n = `${base} (${i++})`;
+  return n;
+}
+
 function sheetNameFor(plan){
   return `SA ${Math.round(plan.suma_asegurada).toLocaleString('en-US')}`;
 }
 
 function buildPlanSheet(wb, plan, udi, inflacion){
-  const name = sheetNameFor(plan);
+  const name = uniqueSheetName(wb, sheetNameFor(plan));
   const numYears = plan.plazo_cobertura_anos;
   const paymentYears = plan.anos_pago || numYears;
   const retirementAge = plan.edad_actual + numYears;
@@ -1085,7 +1092,7 @@ async function styledXlsx(wb, entries, planes){
       [2.5, 16, 12, 12, 14, 15, 15, 17, 22, 2].forEach((w, i) => { sh.getColumn(i + 1).width = w; });
       sh.mergeCells('B2:I2'); 
       ['B','C','D','E','F','G','H','I'].forEach(col => sty(sh.getCell(col + '2'), {bold: true, size: 11, fill: GR}));
-      const r3 = {B: null, C: '0.00', D: null, E: '0.0%', F: null, G: '#,##0', H: null, I: '#,##0'};
+      const r3 = {B: null, C: '0.000000', D: null, E: '0.0%', F: null, G: '#,##0', H: null, I: '#,##0'};
       Object.keys(r3).forEach(col => sty(sh.getCell(col + '3'), {bold: true, size: 9, fill: GR, nf: r3[col] || undefined}));
       sh.mergeCells('B4:B5');
       sty(sh.getCell('B4'), {bold: true, size: 9, fill: GR, wrap: true}); sty(sh.getCell('B5'), {bold: true, size: 9, fill: GR});
@@ -1116,7 +1123,7 @@ async function styledXlsx(wb, entries, planes){
       sh.mergeCells('B2:' + lastC + '2');
       for (let c = 66; c <= lastC.charCodeAt(0); c++) sty(sh.getCell(String.fromCharCode(c) + '2'), {bold: true, size: 12, fill: GR});
       sty(sh.getCell('I2'), {bold: true, size: 9, fill: GR}); sh.getCell('I2').value = (typeof CUR !== 'undefined' && CUR.code === 'USD') ? 'USD' : 'UDI';
-      sty(sh.getCell('J2'), {bold: true, size: 9, fill: GR, nf: '0.00'});
+      sty(sh.getCell('J2'), {bold: true, size: 9, fill: GR, nf: '0.000000'});
       sty(sh.getCell('B3'), {fill: GR}); sty(sh.getCell('B4'), {bold: true, size: 9, fill: GR});
       for (let i = 0; i < n; i++){
         const cu = String.fromCharCode(67 + 2 * i), cm = String.fromCharCode(68 + 2 * i);
@@ -1320,12 +1327,15 @@ function addRuns(s, runs, x, y, o){ addT(s, runs, x, y, o); }
 
 // Filas de la hoja I: solo se dibujan las coberturas que trae la cotización; las demás filas suben.
 function drawRows(s, rows, G){
+  // Orden de capas: 1) franjas de color, 2) línea que une los iconos, 3) iconos y textos
+  rows.forEach((r, i) => {
+    if (G.bands[i]) s.addShape("rect", {x: G.bandX * PT, y: G.bands[i][0] * PT, w: G.bandW * PT, h: G.bands[i][1] * PT, fill: {color: G.bandColor}, line: {type: "none"}});
+  });
   if (G.connector && rows.length > 1){
     const y0 = G.iconsY[0] + G.iconS / 2, y1 = G.iconsY[rows.length - 1] + G.iconS / 2;
     s.addShape("rect", {x: G.connector.x * PT, y: y0 * PT, w: G.connector.w * PT, h: (y1 - y0) * PT, fill: {color: G.connector.color}, line: {type: "none"}});
   }
   rows.forEach((r, i) => {
-    if (G.bands[i]) s.addShape("rect", {x: G.bandX * PT, y: G.bands[i][0] * PT, w: G.bandW * PT, h: G.bands[i][1] * PT, fill: {color: G.bandColor}, line: {type: "none"}});
     s.addShape("ellipse", {x: (G.iconX[i] - 2.4) * PT, y: (G.iconsY[i] - 2.4) * PT, w: (G.iconS + 4.8) * PT, h: (G.iconS + 4.8) * PT, fill: {color: "FFFFFF"}, line: {type: "none"}});
     s.addImage({data: G.icons[r.icon], x: G.iconX[i] * PT, y: G.iconsY[i] * PT, w: G.iconS * PT, h: G.iconS * PT});
     addT(s, r.runs, 92, G.texts[i], {size: G.size, pitch: G.pitch, w: 330, color: G.textColors[i % 2]});
